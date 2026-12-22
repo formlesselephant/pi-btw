@@ -43,8 +43,8 @@ import {
   type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
 import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/pi-ai/models";
-import { loadBtwExtensionResources, readBtwExtensionSources, readBtwWorkspaceMode } from "./btw-extension-tools";
-import { createBtwSshWorkspace, type BtwSshWorkspace } from "./btw-ssh-workspace";
+import { loadBtwExtensionResources, readBtwExtensionSources, readBtwWorkspaceMode } from "./btw-extension-tools.js";
+import { createBtwSshWorkspace, type BtwSshWorkspace } from "./btw-ssh-workspace.js";
 
 import { OverlayRun, renderTranscript, TranscriptViewport, frameOverlayContent, type Fold, type Row } from "./overlay-transcript.js";
 import { toolArgSummary } from "./run/tool-args.js";
@@ -1396,6 +1396,7 @@ export default function (pi: ExtensionAPI) {
   let requestModel: { model: SessionModel; thinking: SessionThinkingLevel } | undefined;
   let pendingRequests = 0;
   let choosingModel = false;
+  let choosingThinking = false;
   let modelRefresh = 0;
 
   async function refreshFooterModel(ctx: ExtensionCommandContext) {
@@ -1783,13 +1784,20 @@ export default function (pi: ExtensionAPI) {
   }
 
   async function chooseBtwThinking(ctx: ExtensionCommandContext) {
+    if (choosingThinking) return;
     if (!canChangeThinking(ctx)) return;
-    const { model } = await resolveBtwModel(ctx);
-    const available = model && hasUsableModelAuth(ctx, model, await ctx.modelRegistry.getApiKeyAndHeaders(model));
-    if (!canChangeThinking(ctx)) return;
-    const levels = available ? getSupportedThinkingLevels(model) : [];
-    const selection = await chooseOverlayOption(ctx, available ? "BTW thinking" : "BTW thinking · No model", ["Inherit main", ...levels]);
-    if (selection !== undefined) await setBtwThinkingOverride(ctx, selection === 0 ? null : levels[selection - 1]);
+    choosingThinking = true;
+    try {
+      const { model } = await resolveBtwModel(ctx);
+      const available = model && hasUsableModelAuth(ctx, model, await ctx.modelRegistry.getApiKeyAndHeaders(model));
+      if (!canChangeThinking(ctx)) return;
+      const levels = available ? getSupportedThinkingLevels(model) : [];
+      const selection = await chooseOverlayOption(ctx, available ? "BTW thinking" : "BTW thinking · No model", ["Inherit main", ...levels]);
+      if (selection !== undefined) await setBtwThinkingOverride(ctx, selection === 0 ? null : levels[selection - 1]);
+    } finally {
+      choosingThinking = false;
+      overlayRuntime?.refresh?.();
+    }
   }
 
   async function setBtwThinkingOverride(
@@ -2179,6 +2187,7 @@ export default function (pi: ExtensionAPI) {
         await ensureBtwSession(ctx, "contextual");
 
         await ensureOverlay(ctx);
+        focusFromExplicitCommand();
         notify(ctx, "Started a fresh BTW thread.", "info");
       }
       return true;
@@ -2231,6 +2240,7 @@ export default function (pi: ExtensionAPI) {
       notify(ctx, "Compacting the BTW context...", "info");
       await ensureOverlay(ctx);
 
+      pendingRequests++;
       try {
         const sessionRuntime = activeBtwSession ?? (await ensureBtwSession(ctx, pendingMode));
         if (!sessionRuntime) {
@@ -2248,6 +2258,9 @@ export default function (pi: ExtensionAPI) {
         const current = sessionRuntime.session.model;
         if (!current || current.provider !== effective.model.provider || current.id !== effective.model.id || current.api !== effective.model.api) {
           await createBtwModelRuntimeOptions(ctx, effective.model, sessionRuntime.session.modelRuntime);
+          if (activeBtwSession !== sessionRuntime) {
+            throw new Error("BTW session closed before compaction completed.");
+          }
           await sessionRuntime.session.setModel(effective.model, { persist: false });
         }
         if (activeBtwSession !== sessionRuntime) {
@@ -2280,6 +2293,8 @@ export default function (pi: ExtensionAPI) {
         } else {
           notify(ctx, errorMessage, "error");
         }
+      } finally {
+        pendingRequests--;
       }
       return true;
     }
@@ -2677,6 +2692,7 @@ export default function (pi: ExtensionAPI) {
       const current = session.model;
       if (!current || current.provider !== model.provider || current.id !== model.id || current.api !== model.api) {
         await createBtwModelRuntimeOptions(ctx, model, session.modelRuntime);
+        if (!isCurrentGeneration()) return;
         await session.setModel(model, { persist: false });
       }
       if (!isCurrentGeneration()) return;
@@ -2684,14 +2700,15 @@ export default function (pi: ExtensionAPI) {
       thinkingLevel = session.thinkingLevel as SessionThinkingLevel;
       requestModel = { model: session.model ?? model, thinking: thinkingLevel };
       syncUi(ctx);
+      const previousLastAssistant = getLastAssistantMessage(session);
       await session.prompt(question, { source: "extension" });
       if (!isCurrentGeneration()) {
         return;
       }
 
       const response = getLastAssistantMessage(session);
-      if (!response) {
-        throw new Error("BTW request finished without a response.");
+      if (!response || response === previousLastAssistant) {
+        throw new Error("BTW request finished without a new response.");
       }
       if (response.stopReason === "aborted") {
         const abortedTurnId = transcriptState.currentTurnId ?? transcriptState.lastTurnId;

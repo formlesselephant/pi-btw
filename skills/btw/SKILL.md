@@ -32,6 +32,7 @@ Use these commands in your guidance to the user:
 /btw:clear
 /btw:model [<provider> <model> <api> | clear]
 /btw:thinking [<level> | clear]
+/btw:width [narrow | medium | wide | full]
 /btw:inject [instructions]
 /btw:summarize [instructions]
 /btw:copy [--all]
