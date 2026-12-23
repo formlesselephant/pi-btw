@@ -187,7 +187,7 @@ def acceptance(root, padding, padding_only=False):
             wait('⌘/ Focus' if padding_only else '⌃⌥B Focus')
             wait('⌃L Model')
         if padding == 2:
-            assert ('┌' + '─' * 103 + '┐').encode() in buf
+            assert ('╭' + '─' * 103 + '╮').encode() in buf
         assert '● BTW'.encode() in buf and b'streaming...' not in buf
         ask = [(u, t) for u, t in requests if any('ASK_CHECK' in line for line in u)]
         assert len(ask) == 2 and all(t == {'read', 'grep', 'find', 'ls'} for _, t in ask), ask
@@ -216,13 +216,13 @@ def acceptance(root, padding, padding_only=False):
         send('/btw:width\r')
         wait('Medium · 70% (current)')
         send('\r')  # first option: Narrow
-        wait('┌' + '─' * 73 + '┐')
+        wait('╭' + '─' * 73 + '╮')
         send('/btw:width wide\r')
-        wait('┌' + '─' * 133 + '┐')
+        wait('╭' + '─' * 133 + '╮')
         send('/btw:width full\r')
         wait('─' * 150)
         send('/btw:width medium\r')
-        wait('┌' + '─' * 103 + '┐')
+        wait('╭' + '─' * 103 + '╮')
         send('∑')
         wait('∑')
         send('\x03')  # clear symbol
@@ -235,10 +235,10 @@ def acceptance(root, padding, padding_only=False):
         assert '▸ ● Run 1 · Working' in text_frames
         assert re.search(r'[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working', text_frames)
         send('/btw:width wide\r')
-        wait('┌' + '─' * 133 + '┐')
+        wait('╭' + '─' * 133 + '╮')
         wait('FIRST_ANSWER_FRAME')
         send('/btw:width medium\r')
-        wait('┌' + '─' * 103 + '┐')
+        wait('╭' + '─' * 103 + '╮')
         answer_gate.set()
         wait('NORMAL_DONE')
         assert (work / 'out.txt').read_text() == 'write-proof'
@@ -252,7 +252,7 @@ def acceptance(root, padding, padding_only=False):
         size(74, 26)
         os.kill(proc.pid, signal.SIGWINCH)
         wait('fixture-a • low')
-        wait('┌' + '─' * 49 + '┐')
+        wait('╭' + '─' * 49 + '╮')
         send('BTW_DRAFT')
         btw_row = screen_row('BTW_DRAFT')
         expect_cursor(btw_row)

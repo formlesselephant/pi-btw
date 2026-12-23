@@ -1382,9 +1382,9 @@ export class BtwOverlayComponent extends Container implements Focusable {
     const left = visibleWidth(fullModel) + visibleWidth(hint) + 1 <= inner ? hint : "";
     this.modelColumn = inner - visibleWidth(right);
     this.thinkingColumn = model && (right === fullModel || right === shortModel) ? inner - visibleWidth(level) : Infinity;
-    return [rule("┌", "┐"), frame(align(badge, mode)), rule("├", "┤"),
+    return [rule("╭", "╮"), frame(align(badge, mode)), rule("├", "┤"),
       ...visible.map(({ line }) => frame(line)),
-      ...editorRows.map(frame), frame(this.theme.fg("muted", align(left, right))), rule("└", "┘")];
+      ...editorRows.map(frame), frame(this.theme.fg("muted", align(left, right))), rule("╰", "╯")];
   }
 }
 
@@ -1749,11 +1749,11 @@ export default function (pi: ExtensionAPI) {
             const frame = (text: string) => frameOverlayContent(text, inner, edge, input.focused);
             const start = Math.max(0, selected - 6);
             const items = matches().slice(start, start + 7);
-            return [theme.fg("borderMuted", `┌${"─".repeat(inner)}┐`), frame(theme.fg("text", title)),
+            return [theme.fg("borderMuted", `╭${"─".repeat(inner)}╮`), frame(theme.fg("text", title)),
               ...(searchable ? input.render(inner).map(frame) : []),
               ...items.map(({ label }, i) => frame(theme.fg(i + start === selected ? "accent" : "text", `${i + start === selected ? "›" : " "} ${label}`))),
               ...(items.length ? [] : [frame(theme.fg("muted", "No matches"))]),
-              theme.fg("borderMuted", `└${"─".repeat(inner)}┘`)];
+              theme.fg("borderMuted", `╰${"─".repeat(inner)}╯`)];
           },
         };
       }, { overlay: true, overlayOptions: { width: 60, anchor: "center" } });

@@ -385,7 +385,7 @@ test("native multiline composer, role colors, focus badge and continuous text-on
       const rows = overlay.render(inner + 2);
       assert.ok(rows.every((row) => visibleWidth(plain(row)) === inner + 2));
       assert.ok(rows.slice(3, -1).every((row) => plain(row).startsWith("│") && plain(row).endsWith("│")));
-      assert.ok(rows[0].startsWith(theme.fg("borderMuted", "┌" + "─".repeat(inner) + "┐")));
+      assert.ok(rows[0].startsWith(theme.fg("borderMuted", "╭" + "─".repeat(inner) + "╮")));
       assert.match(plain(rows[1]), /^│● BTW.*Read-only│$/);
       assert.match(rows.map(plain).join("\n"), /^│  中文问题.*│$/m);
       assert.match(rows.map(plain).join("\n"), /^│  ● Thought.*│$/m);
@@ -408,7 +408,7 @@ test("native multiline composer, role colors, focus badge and continuous text-on
     mode = "full";
     const full = overlay.render(42);
     assert.ok(full.every((row) => visibleWidth(plain(row)) === 42));
-    assert.doesNotMatch(plain(full[0]), /[┌┐│]/);
+    assert.doesNotMatch(plain(full[0]), /[╭╮│]/);
     const fullText = full.map(plain).join("\n");
     for (const marker of ["中文问题", "● Thought", "示例："]) assert.match(fullText, new RegExp(`^  ${marker}.* $`, "m"));
     assert.equal(overlay.getDraft(), "第一行草稿\n" + "多行中文".repeat(12));
