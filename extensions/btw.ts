@@ -46,7 +46,7 @@ import { clampThinkingLevel, getSupportedThinkingLevels } from "@earendil-works/
 import { loadBtwExtensionResources, readBtwExtensionSources, readBtwWorkspaceMode } from "./btw-extension-tools.js";
 import { createBtwSshWorkspace, type BtwSshWorkspace } from "./btw-ssh-workspace.js";
 
-import { OverlayRun, renderTranscript, TranscriptViewport, frameOverlayContent, type Fold, type Row } from "./overlay-transcript.js";
+import { OverlayRun, renderTranscript, TranscriptViewport, frameOverlayContent, getSurfaceBg, renderInlineBorderRule, type Fold, type Row } from "./overlay-transcript.js";
 import { toolArgSummary } from "./run/tool-args.js";
 
 export const BTW_COMMANDS = [
@@ -1167,7 +1167,7 @@ function notify(ctx: ExtensionContext | ExtensionCommandContext, message: string
 }
 
 const SPINNER = [..."⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"];
-const TRANSCRIPT_TOP = 3;
+const TRANSCRIPT_TOP = 2;
 
 function getOverlayTitle(mode: BtwThreadMode): string {
   return mode === "tangent" ? "No main context" : mode === "readonly" ? "Read-only" : "Side chat";
@@ -1188,12 +1188,14 @@ export class BtwOverlayComponent extends Container implements Focusable {
   private rows: Row[] = [];
   private visibleRows: Row[] = [];
   private contentWidth = 0;
+  private contentOffset = 0;
   private viewportHeight = 1;
   private editorStart = 0;
   private editorHeight = 0;
   private footerRow = -1;
-  private modelColumn = 0;
-  private thinkingColumn = Infinity;
+  private modelStartX = Infinity;
+  private modelEndX = -1;
+  private thinkingStartX = Infinity;
   private _focused = false;
   private timer?: ReturnType<typeof setInterval>;
   private spinner = 0;
@@ -1282,18 +1284,20 @@ export class BtwOverlayComponent extends Container implements Focusable {
     const gutter = this.borderless ? 0 : 1;
     if (event.x < gutter || event.x >= event.width - gutter) return;
     if (event.type !== "click" || event.button !== "left") return;
-    if (event.y === this.footerRow && event.x - gutter >= this.modelColumn) {
-      if (event.x - gutter >= this.thinkingColumn) this.onSelectThinking();
+    if (event.y === this.footerRow && event.x >= this.modelStartX && event.x < this.modelEndX) {
+      if (event.x >= this.thinkingStartX) this.onSelectThinking();
       else this.onSelectModel();
       return handled();
     }
     if (event.y >= this.editorStart && event.y < this.editorStart + this.editorHeight) {
       if (this.getFocusOwner() === "Main") this.onToggleFocus();
       if (!this.focused) return;
-      this.editor.handleMouse({ ...event, x: event.x - gutter, y: event.y - this.editorStart,
+      const editorX = Math.max(0, Math.min(this.contentWidth - 1, event.x - this.contentOffset));
+      this.editor.handleMouse({ ...event, x: editorX, y: event.y - this.editorStart,
         width: this.contentWidth, height: this.editorHeight });
       return handled();
     }
+    if (event.y < TRANSCRIPT_TOP || event.y >= TRANSCRIPT_TOP + this.visibleRows.length) return;
     const row = this.visibleRows[event.y - TRANSCRIPT_TOP];
     if (!row?.toggle) return;
     if (this.viewport.following) this.viewport.hold(this.rows, this.viewportHeight);
@@ -1337,15 +1341,18 @@ export class BtwOverlayComponent extends Container implements Focusable {
 
   override render(width: number): string[] {
     const gutter = this.borderless ? 0 : 1;
-    if (width <= 2 * gutter) return [];
-    const inner = width - 2 * gutter;
+    const padX = Math.min(2, Math.max(0, Math.floor((width - 2 * gutter - 4) / 2)));
+    const inner = width - 2 * gutter - 2 * padX;
+    if (inner <= 0) return [];
+    this.contentOffset = gutter + padX;
     if (inner !== this.contentWidth) {
       this.contentWidth = inner;
       this.rows = renderTranscript(this.readEntries(), this.theme, inner);
     }
+    const surfaceBg = getSurfaceBg(this.theme);
     const edge = gutter ? this.paintBorder("│") : "";
-    const frame = (text: string) => frameOverlayContent(text, inner, edge, this.focused);
-    const rule = (left: string, right: string) => this.paintBorder((gutter ? left : "") + "─".repeat(inner) + (gutter ? right : ""));
+    const frame = (text: string) => frameOverlayContent(text, inner, edge, this.focused, padX, surfaceBg);
+    const blank = frame("");
     const padding = this.getEditorPaddingX() ?? this.defaultEditorPaddingX;
     this.editor.setPaddingX(padding);
     const editorRows = this.editor.render(inner);
@@ -1366,11 +1373,12 @@ export class BtwOverlayComponent extends Container implements Focusable {
     this.visibleRows = visible;
     this.editorStart = TRANSCRIPT_TOP + this.viewportHeight;
     this.editorHeight = editorRows.length;
-    this.footerRow = this.editorStart + this.editorHeight;
+    this.footerRow = this.editorStart + this.editorHeight + 1;
     const owner = this.getFocusOwner();
     const badge = owner ? this.theme.fg(owner === "BTW" ? "text" : "muted", `● ${owner}`) : "";
-    const align = (left: string, right: string) => left + " ".repeat(Math.max(0, inner - visibleWidth(left) - visibleWidth(right))) + right;
-    const mode = truncateToWidth(this.theme.fg("muted", getOverlayTitle(this.getMode())), Math.max(0, inner - visibleWidth(badge) - 1), "");
+    const maxModeWidth = Math.max(0, width - 2 * gutter - (badge ? visibleWidth(badge) + 7 : 6));
+    const mode = truncateToWidth(this.theme.fg("muted", getOverlayTitle(this.getMode())), maxModeWidth, "");
+    const topRule = renderInlineBorderRule(width, this.borderless, "╭", "╮", badge, mode, (text) => this.paintBorder(text), surfaceBg).line;
     const focusKey = BTW_FOCUS_SHORTCUTS[0];
     const modelKey = this.keybindings.getKeys("app.model.select")[0];
     const hint = [focusKey && `${displayBtwKey(focusKey)} Focus`, modelKey && `${displayBtwKey(modelKey)} Model`].filter(Boolean).join(" · ");
@@ -1378,13 +1386,32 @@ export class BtwOverlayComponent extends Container implements Focusable {
     const level = this.getThinking();
     const shortModel = model ? `${model.id} • ${level}` : "No model";
     const fullModel = model ? `(${model.provider}) ${shortModel}` : shortModel;
-    const right = visibleWidth(fullModel) <= inner ? fullModel : visibleWidth(shortModel) <= inner ? shortModel : truncateToWidth(model?.id ?? shortModel, inner, "…");
-    const left = visibleWidth(fullModel) + visibleWidth(hint) + 1 <= inner ? hint : "";
-    this.modelColumn = inner - visibleWidth(right);
-    this.thinkingColumn = model && (right === fullModel || right === shortModel) ? inner - visibleWidth(level) : Infinity;
-    return [rule("╭", "╮"), frame(align(badge, mode)), rule("├", "┤"),
+    const maxRightWidth = Math.max(1, width - 2 * gutter - (this.borderless ? 6 : 4));
+    const rightPlain = visibleWidth(fullModel) <= maxRightWidth
+      ? fullModel
+      : visibleWidth(shortModel) <= maxRightWidth
+        ? shortModel
+        : truncateToWidth(model?.id ?? shortModel, maxRightWidth, "…");
+    const bottom = renderInlineBorderRule(
+      width, this.borderless, "╰", "╯",
+      hint ? this.theme.fg("muted", hint) : "",
+      this.theme.fg("muted", rightPlain),
+      (text) => this.paintBorder(text),
+      surfaceBg,
+    );
+    this.modelStartX = bottom.rightStart;
+    this.modelEndX = bottom.rightEnd;
+    this.thinkingStartX = model && (rightPlain === fullModel || rightPlain === shortModel) && Number.isFinite(bottom.rightStart)
+      ? bottom.rightEnd - visibleWidth(level)
+      : Infinity;
+    return [
+      topRule,
+      blank,
       ...visible.map(({ line }) => frame(line)),
-      ...editorRows.map(frame), frame(this.theme.fg("muted", align(left, right))), rule("╰", "╯")];
+      ...editorRows.map(frame),
+      blank,
+      bottom.line,
+    ];
   }
 }
 
@@ -1744,16 +1771,31 @@ export default function (pi: ExtensionAPI) {
             tui.requestRender();
           },
           render(width: number) {
-            const inner = Math.max(1, width - 2);
-            const edge = theme.fg("borderMuted", "│");
-            const frame = (text: string) => frameOverlayContent(text, inner, edge, input.focused);
+            const padX = Math.min(2, Math.max(0, Math.floor((width - 6) / 2)));
+            const inner = Math.max(1, width - 2 - 2 * padX);
+            const surfaceBg = getSurfaceBg(theme);
+            const paintBorder = (text: string) => theme.fg("borderMuted", text);
+            const edge = paintBorder("│");
+            const frame = (text: string) => frameOverlayContent(text, inner, edge, input.focused, padX, surfaceBg);
+            const blank = frame("");
+            const top = renderInlineBorderRule(
+              width, false, "╭", "╮",
+              truncateToWidth(theme.fg("text", title), Math.max(1, width - 6), "…"),
+              "", paintBorder, surfaceBg,
+            ).line;
+            const hint = truncateToWidth(theme.fg("muted", "↑↓ select · ↵ confirm · Esc cancel"), Math.max(0, width - 6), "");
+            const bottom = renderInlineBorderRule(width, false, "╰", "╯", hint, "", paintBorder, surfaceBg).line;
             const start = Math.max(0, selected - 6);
             const items = matches().slice(start, start + 7);
-            return [theme.fg("borderMuted", `╭${"─".repeat(inner)}╮`), frame(theme.fg("text", title)),
+            return [
+              top,
+              blank,
               ...(searchable ? input.render(inner).map(frame) : []),
               ...items.map(({ label }, i) => frame(theme.fg(i + start === selected ? "accent" : "text", `${i + start === selected ? "›" : " "} ${label}`))),
               ...(items.length ? [] : [frame(theme.fg("muted", "No matches"))]),
-              theme.fg("borderMuted", `╰${"─".repeat(inner)}╯`)];
+              blank,
+              bottom,
+            ];
           },
         };
       }, { overlay: true, overlayOptions: { width: 60, anchor: "center" } });

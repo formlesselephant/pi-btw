@@ -187,7 +187,7 @@ def acceptance(root, padding, padding_only=False):
             wait('⌘/ Focus' if padding_only else '⌃⌥B Focus')
             wait('⌃L Model')
         if padding == 2:
-            assert ('╭' + '─' * 103 + '╮').encode() in buf
+            assert ('─' * 83).encode() in buf
         assert '● BTW'.encode() in buf and b'streaming...' not in buf
         ask = [(u, t) for u, t in requests if any('ASK_CHECK' in line for line in u)]
         assert len(ask) == 2 and all(t == {'read', 'grep', 'find', 'ls'} for _, t in ask), ask
@@ -200,7 +200,7 @@ def acceptance(root, padding, padding_only=False):
                     if int(painted[i]) == row and b'PAD_PROBE' in painted[i+1])
         plain = re.sub(rb'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*\x07)', b'', line).decode()
         at = plain.index('PAD_PROBE')
-        assert plain[plain.rindex('│', 0, at)+1:at] == ' ' * padding, plain
+        assert plain[plain.rindex('│', 0, at)+1:at] == ' ' * (2 + padding), plain
         cursor = expect_cursor(row, at + len('PAD_PROBE') + 1)
         send('\x03')
         expect_cursor(row, cursor - len('PAD_PROBE'))
@@ -216,13 +216,13 @@ def acceptance(root, padding, padding_only=False):
         send('/btw:width\r')
         wait('Medium · 70% (current)')
         send('\r')  # first option: Narrow
-        wait('╭' + '─' * 73 + '╮')
+        wait('─' * 53)
         send('/btw:width wide\r')
-        wait('╭' + '─' * 133 + '╮')
+        wait('─' * 113)
         send('/btw:width full\r')
-        wait('─' * 150)
+        wait('─' * 128)
         send('/btw:width medium\r')
-        wait('╭' + '─' * 103 + '╮')
+        wait('─' * 83)
         send('∑')
         wait('∑')
         send('\x03')  # clear symbol
@@ -235,10 +235,10 @@ def acceptance(root, padding, padding_only=False):
         assert '▸ ● Run 1 · Working' in text_frames
         assert re.search(r'[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Working', text_frames)
         send('/btw:width wide\r')
-        wait('╭' + '─' * 133 + '╮')
+        wait('─' * 113)
         wait('FIRST_ANSWER_FRAME')
         send('/btw:width medium\r')
-        wait('╭' + '─' * 103 + '╮')
+        wait('─' * 83)
         answer_gate.set()
         wait('NORMAL_DONE')
         assert (work / 'out.txt').read_text() == 'write-proof'
@@ -252,7 +252,7 @@ def acceptance(root, padding, padding_only=False):
         size(74, 26)
         os.kill(proc.pid, signal.SIGWINCH)
         wait('fixture-a • low')
-        wait('╭' + '─' * 49 + '╮')
+        wait('─' * 29)
         send('BTW_DRAFT')
         btw_row = screen_row('BTW_DRAFT')
         expect_cursor(btw_row)
@@ -284,7 +284,7 @@ def acceptance(root, padding, padding_only=False):
         wait('● Main')
         send('/btw:width full\r')
         wait('中文草稿')
-        wait('─' * 74)
+        wait('─' * 51)
         wait('● Main')
         send('/btw:width medium\r')
         wait('中文草稿')
@@ -355,7 +355,7 @@ def acceptance(root, padding, padding_only=False):
         probe('MODEL_PROBE_THINKING_SELECTED', 'fixture-a', effort='high')
         send('/btw:width wide\r')
         footer = screen_row('fixture-a • high')
-        click(footer, x=67)
+        click(footer, x=65)
         wait('BTW thinking')
         wait('Inherit main')
         send('\r')
@@ -365,7 +365,7 @@ def acceptance(root, padding, padding_only=False):
         wait('fixture-a • high')
         send('/btw:width medium\r')
         footer = screen_row('fixture-a • high')
-        click(footer, x=56)
+        click(footer, x=50)
         wait('Inherit main')
         send('\x1b')
         wait('● BTW')

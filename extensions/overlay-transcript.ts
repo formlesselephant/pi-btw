@@ -111,8 +111,100 @@ const [fakeStart, fakeEnd] = renderFakeCursor("@").split("@");
 /** Pi's prompt zones belong to the main transcript, not an embedded overlay. */
 export function withoutPromptZones(line: string): string { return line.replace(PROMPT_ZONES, ""); }
 
+/** Extract the opening ANSI background sequence for the overlay surface from the active theme. */
+export function getSurfaceBg(theme: Theme): string {
+  const sample = theme.bg("toolPendingBg", "\0");
+  const idx = sample.indexOf("\0");
+  return idx > 0 ? sample.slice(0, idx) : "";
+}
+
+/** Paint a full overlay row with a surface background, restoring it after ANSI resets without overriding child backgrounds. */
+export function applySurfaceBg(line: string, bg: string): string {
+  if (!bg) return line;
+  const patched = line.replace(/\x1b\[([0-9;]*)m/g, (match, params: string) => {
+    if (params === "") return match + bg;
+    const codes = params.split(";");
+    let resetsBg = false;
+    for (let i = 0; i < codes.length; i++) {
+      const c = Number(codes[i]);
+      if (c === 0 || c === 49) {
+        resetsBg = true;
+      } else if (c === 48) {
+        resetsBg = false;
+        if (codes[i + 1] === "5") i += 2;
+        else if (codes[i + 1] === "2") i += 4;
+      } else if ((c >= 40 && c <= 47) || (c >= 100 && c <= 107)) {
+        resetsBg = false;
+      }
+    }
+    return resetsBg ? match + bg : match;
+  });
+  return bg + patched + "\x1b[49m";
+}
+
+/** Render a top or bottom rounded border rule with optional inline left and right labels. */
+export function renderInlineBorderRule(
+  width: number,
+  borderless: boolean,
+  leftCorner: string,
+  rightCorner: string,
+  leftLabel: string,
+  rightLabel: string,
+  paintBorder: (text: string) => string,
+  surfaceBg = "",
+): { line: string; rightStart: number; rightEnd: number } {
+  const gutter = borderless ? 0 : 1;
+  const span = Math.max(0, width - 2 * gutter);
+  const capLeft = borderless ? "──" : "─";
+  const capRight = borderless ? "──" : "─";
+  const leftW = leftLabel ? visibleWidth(leftLabel) : 0;
+  const rightW = rightLabel ? visibleWidth(rightLabel) : 0;
+  const leftBlockW = leftW > 0 ? capLeft.length + 1 + leftW + 1 : 0;
+  const rightBlockW = rightW > 0 ? 1 + rightW + 1 + capRight.length : 0;
+
+  let useLeft = leftW > 0;
+  let useRight = rightW > 0;
+  if (useLeft && useRight && leftBlockW + rightBlockW + 1 > span) useLeft = false;
+  if (useRight && rightBlockW > span) useRight = false;
+  if (useLeft && !useRight && leftBlockW > span) useLeft = false;
+
+  const lCorner = gutter ? paintBorder(leftCorner) : "";
+  const rCorner = gutter ? paintBorder(rightCorner) : "";
+
+  let middle: string;
+  let rightStart = Infinity;
+  let rightEnd = -1;
+
+  if (useLeft && useRight) {
+    const fill = Math.max(1, span - leftBlockW - rightBlockW);
+    middle = paintBorder(`${capLeft} `) + leftLabel + paintBorder(` ${"─".repeat(fill)} `) + rightLabel + paintBorder(` ${capRight}`);
+    rightStart = gutter + leftBlockW + fill + 1;
+    rightEnd = rightStart + rightW;
+  } else if (useLeft) {
+    const fill = Math.max(0, span - leftBlockW);
+    middle = paintBorder(`${capLeft} `) + leftLabel + paintBorder(` ${"─".repeat(fill)}`);
+  } else if (useRight) {
+    const fill = Math.max(0, span - rightBlockW);
+    middle = paintBorder(`${"─".repeat(fill)} `) + rightLabel + paintBorder(` ${capRight}`);
+    rightStart = gutter + fill + 1;
+    rightEnd = rightStart + rightW;
+  } else {
+    middle = paintBorder("─".repeat(span));
+  }
+
+  const raw = lCorner + middle + rCorner;
+  return { line: surfaceBg ? applySurfaceBg(raw, surfaceBg) : raw, rightStart, rightEnd };
+}
+
 /** Measure only terminal cells, preserving the native editor's focus marker in output. */
-export function frameOverlayContent(line: string, width: number, edge: string, focused: boolean): string {
+export function frameOverlayContent(
+  line: string,
+  width: number,
+  edge: string,
+  focused: boolean,
+  padX = 0,
+  surfaceBg = "",
+): string {
   const plainCursor = (s: string) => s.replaceAll(CURSOR_MARKER, "").replaceAll(fakeStart, "").replaceAll(fakeEnd, "");
   if (!focused) line = plainCursor(line);
   let cells = visibleWidth(plainCursor(line));
@@ -128,7 +220,9 @@ export function frameOverlayContent(line: string, width: number, edge: string, f
     }
     cells = visibleWidth(plainCursor(line));
   }
-  return edge + line + " ".repeat(Math.max(0, width - cells)) + edge;
+  const pad = padX > 0 ? " ".repeat(padX) : "";
+  const framed = edge + pad + line + " ".repeat(Math.max(0, width - cells)) + pad + edge;
+  return surfaceBg ? applySurfaceBg(framed, surfaceBg) : framed;
 }
 
 export class TranscriptViewport {
@@ -169,6 +263,26 @@ export type DisplayEntry =
   | { type: "tool-call"; run?: OverlayRun }
   | { type: "turn-boundary" | "tool-result" };
 
+function getThemeBg(theme: Theme, color: Parameters<Theme["bg"]>[0]): string {
+  const sample = theme.bg(color, "\0");
+  const idx = sample.indexOf("\0");
+  return idx > 0 ? sample.slice(0, idx) : "";
+}
+
+function renderOverlayUserMessage(text: string, theme: Theme, markdownTheme: ReturnType<typeof getMarkdownTheme>, width: number, padX: number): string[] {
+  const rendered = new UserMessageComponent(text, markdownTheme, padX).render(width).map(withoutPromptZones);
+  const compact =
+    rendered.length >= 3 &&
+    stripVTControlCharacters(rendered[0]).trim() === "" &&
+    stripVTControlCharacters(rendered[rendered.length - 1]).trim() === ""
+      ? rendered.slice(1, -1)
+      : rendered;
+  const userBg = getThemeBg(theme, "userMessageBg");
+  const bubbleBg = getThemeBg(theme, "selectedBg");
+  if (!bubbleBg) return compact;
+  return compact.map((line) => (userBg && line.includes(userBg) ? line.replaceAll(userBg, bubbleBg) : applySurfaceBg(line, bubbleBg)));
+}
+
 export function renderTranscript(entries: readonly (DisplayEntry & { id?: number })[], theme: Theme, width: number): Row[] {
   if (!entries.length) return [{ line: truncateToWidth(theme.fg("dim", "Ask a side question."), width, "…") }];
   const markdownTheme = getMarkdownTheme();
@@ -191,7 +305,7 @@ export function renderTranscript(entries: readonly (DisplayEntry & { id?: number
       if (!started) {
         if (rows.length && rows.at(-1)?.line !== "") {
           if (entry.type === "user-message") append("", undefined, "turn-gap");
-          else if (entry.type === "assistant-text" && previousVisible !== "thinking") append("");
+          else if (previousVisible === "user-message" || (entry.type === "assistant-text" && previousVisible !== "thinking")) append("");
         }
         started = true;
         previousVisible = entry.type;
@@ -203,7 +317,7 @@ export function renderTranscript(entries: readonly (DisplayEntry & { id?: number
       seen.add(entry.run);
       for (const row of entry.run.render(theme, width, seen.size)) add(row.line, row.toggle, row.key);
     } else if (entry.type === "user-message") {
-      for (const line of new UserMessageComponent(entry.text, markdownTheme, messagePad).render(width)) add(withoutPromptZones(line));
+      for (const line of renderOverlayUserMessage(entry.text, theme, markdownTheme, width, messagePad)) add(line);
     } else if (entry.type === "thinking" || entry.type === "assistant-text") {
       const fold = entry.fold;
       const toggle = fold ? () => { fold.expanded = !fold.expanded; } : undefined;

@@ -253,29 +253,29 @@ test("thinking boundaries are compact without removing component or turn spacing
     };
     const at = (number: number, rendered = rows()) => rendered[number - 1];
     const layout = [line("用户问题"), line("● Thought"), line("1 tool"), line("● Thinking"), line("回答首行")];
-    assert.deepEqual(layout, [2, 4, 6, 8, 9], "visible 1-based rows: user, first thought, Run summary, active thought, answer");
-    assert.equal(plain(at(7).line), "  ● Thought");
-    assert.equal(at(1).line, at(3).line);
-    assert.match(at(3).line, /\x1b\[/); // The card's padding still carries its theme.
+    assert.deepEqual(layout, [1, 3, 5, 7, 8], "visible 1-based rows: user, first thought, Run summary, active thought, answer");
+    assert.equal(plain(at(6).line), "  ● Thought");
+    assert.equal(at(2).line, "");
+    assert.match(at(1).line, /\x1b\[/); // The compact user bubble still carries its theme.
     assert.equal(plain(at(line("回答首行") + 1).line).trim(), "");
     assert.equal(line("回答第二段"), line("回答首行") + 2);
-    assert.equal(at(line("再问一次") - 2).line, "");
+    assert.equal(at(line("再问一次") - 1).line, "");
     assert.equal(at(line("无思考的回答") - 1).line, "");
     const endsInThought = rows(entries.filter((_, i) => i !== 9));
-    assert.equal(at(line("再问一次", endsInThought) - 2, endsInThought).line, "");
-    assert.equal(plain(at(line("再问一次", endsInThought) - 3, endsInThought).line), "  ● Thinking");
+    assert.equal(at(line("再问一次", endsInThought) - 1, endsInThought).line, "");
+    assert.equal(plain(at(line("再问一次", endsInThought) - 2, endsInThought).line), "  ● Thinking");
 
     at(line("Run 1")).toggle!();
     assert.equal(line("Collapse · Run") + 1, rows().findIndex(({ key }) => key === "5") + 1);
     at(line("Collapse · Run")).toggle!();
-    assert.equal(line("1 tool"), 6);
+    assert.equal(line("1 tool"), 5);
 
     const viewport = new TranscriptViewport();
     const original = rows();
     viewport.scroll(original, 2, line("● Thinking") - 1 - (original.length - 2));
     const anchor = viewport.select(original, 2).visible[0];
     assert.equal(anchor.key, "8");
-    at(7).toggle!();
+    at(6).toggle!();
     assert.equal(line("思考段二"), line("思考段一") + 2);
     assert.equal(plain(at(line("思考段一") + 1).line).trim(), "");
     assert.equal(line("● Thinking"), line("思考段二") + 1);
@@ -287,7 +287,7 @@ test("thinking boundaries are compact without removing component or turn spacing
     assert.equal(line("另一块原文"), line("● Thinking") + 1);
     assert.equal(line("回答首行"), line("另一块原文") + 1);
     at(line("● Thinking")).toggle!();
-    at(7).toggle!();
+    at(6).toggle!();
   }
 });
 
@@ -323,22 +323,21 @@ test("mixed assistant message leaves post-call prose visible through message_end
   assert.match(f.draw(), /工具后正文原样可见。[\s\S]*最终正文首帧。/);
 });
 
-test("native gray padding survives overlay framing and composition, without main prompt zones", () => {
+test("compact elevated user bubble survives overlay framing and composition, without main prompt zones", () => {
   for (const text of ["一行中文", "第一行\n第二行"]) for (const width of [40, 80, 120]) {
     const native = new UserMessageComponent(text, getMarkdownTheme()).render(width);
     assert.match(native[0], /\x1b\]133;A/);
     const body = renderTranscript([{ type: "user-message", text }], theme, width);
-    assert.equal(body.length, native.length);
-    assert.equal(plain(body[0].line).trim(), "");
-    assert.equal(plain(body.at(-1)!.line).trim(), "");
-    assert.equal(body[0].line, body.at(-1)!.line);
+    assert.equal(body.length, native.length - 2);
+    assert.notEqual(plain(body[0].line).trim(), "");
+    assert.notEqual(plain(body.at(-1)!.line).trim(), "");
     for (const { line } of body) {
       assert.doesNotMatch(line, /\x1b\]133;/);
       const framed = frameOverlayContent(line, width, "│", false);
       const composed = compositeTuiLine(" ".repeat(width + 6), framed, 2, width + 2, width + 6);
       const content = plain(composed);
       assert.equal(visibleWidth(content.slice(0, content.indexOf("│", 3))), width + 3);
-      assert.ok(composed.includes(theme.bg("userMessageBg", " ").split(" ")[0]));
+      assert.ok(composed.includes(theme.bg("selectedBg", " ").split(" ")[0]));
     }
   }
 });
@@ -378,18 +377,19 @@ test("native multiline composer, role colors, focus badge and continuous text-on
     overlay.setDraft("第一行草稿\n" + "多行中文".repeat(12));
     assert.doesNotMatch(overlay.render(82).map(plain).join("\n"), /原始思考内容/);
     overlay.handleInput("\x14");
-    assert.match(overlay.render(82).map(plain).join("\n"), /^│  原始思考内容/m);
+    assert.match(overlay.render(82).map(plain).join("\n"), /^│    原始思考内容/m);
     overlay.handleInput("\x14");
     assert.doesNotMatch(overlay.render(82).map(plain).join("\n"), /原始思考内容/);
+    const surfaceBg = theme.bg("toolPendingBg", " ").split(" ")[0];
     for (const inner of [40, 80, 120]) {
       const rows = overlay.render(inner + 2);
       assert.ok(rows.every((row) => visibleWidth(plain(row)) === inner + 2));
-      assert.ok(rows.slice(3, -1).every((row) => plain(row).startsWith("│") && plain(row).endsWith("│")));
-      assert.ok(rows[0].startsWith(theme.fg("borderMuted", "╭" + "─".repeat(inner) + "╮")));
-      assert.match(plain(rows[1]), /^│● BTW.*Read-only│$/);
-      assert.match(rows.map(plain).join("\n"), /^│  中文问题.*│$/m);
-      assert.match(rows.map(plain).join("\n"), /^│  ● Thought.*│$/m);
-      assert.match(rows.map(plain).join("\n"), /^│  示例：.*│$/m);
+      assert.ok(rows.every((row) => row.startsWith(surfaceBg)));
+      assert.ok(rows.slice(1, -1).every((row) => plain(row).startsWith("│") && plain(row).endsWith("│")));
+      assert.match(plain(rows[0]), /^╭─ ● BTW ─+ Read-only ─╮$/);
+      assert.match(rows.map(plain).join("\n"), /^│    中文问题.*│$/m);
+      assert.match(rows.map(plain).join("\n"), /^│    ● Thought.*│$/m);
+      assert.match(rows.map(plain).join("\n"), /^│    示例：.*│$/m);
       assert.ok(rows.some((row) => row.includes(CURSOR_MARKER)));
       assert.ok(rows.some((row) => plain(row).includes("Working") && row.includes(theme.getThinkingBorderColor("high")("─").split("─")[0] + "─")));
       assert.doesNotMatch(rows.map(plain).join("\n"), /streaming\.\.\.|Ready for|idle|│>/);
@@ -397,10 +397,10 @@ test("native multiline composer, role colors, focus badge and continuous text-on
     overlay.focused = false;
     owner = "Main";
     level = "off";
-    assert.match(plain(overlay.render(42)[1]), /^│● Main.*Read-only│$/);
+    assert.match(plain(overlay.render(42)[0]), /^╭─ ● Main ─+ Read-only ─╮$/);
     assert.ok(overlay.render(42).every((row) => !row.includes(CURSOR_MARKER)));
     owner = undefined;
-    assert.doesNotMatch(plain(overlay.render(42)[1]), /● (BTW|Main)/);
+    assert.doesNotMatch(plain(overlay.render(42)[0]), /● (BTW|Main)/);
     run.settle("failed");
     overlay.refresh();
     assert.doesNotMatch(overlay.render(42).map(plain).join("\n"), /Working/);
@@ -408,9 +408,9 @@ test("native multiline composer, role colors, focus badge and continuous text-on
     mode = "full";
     const full = overlay.render(42);
     assert.ok(full.every((row) => visibleWidth(plain(row)) === 42));
-    assert.doesNotMatch(plain(full[0]), /[╭╮│]/);
+    assert.doesNotMatch(plain(full[0]), /[╭╮╰╯│]/);
     const fullText = full.map(plain).join("\n");
-    for (const marker of ["中文问题", "● Thought", "示例："]) assert.match(fullText, new RegExp(`^  ${marker}.* $`, "m"));
+    for (const marker of ["中文问题", "● Thought", "示例："]) assert.match(fullText, new RegExp(`^    ${marker}.* $`, "m"));
     assert.equal(overlay.getDraft(), "第一行草稿\n" + "多行中文".repeat(12));
   } finally {
     overlay.dispose();
@@ -441,13 +441,13 @@ test("compact blank composer and macOS shortcut labels", () => {
       overlay.focused = true;
       overlay.setDraft("probe");
       const rows = overlay.render(52).map(plain);
-      assert.equal(rows.length, 9);
-      assert.match(rows[1], /^│● BTW.*Side chat│$/);
-      assert.match(rows[3], /Ask a side question\./);
+      assert.equal(rows.length, 8);
+      assert.match(rows[0], /^╭─ ● BTW ─+ Side chat ─╮$/);
+      assert.match(rows[2], /Ask a side question\./);
       const position = rows.find((row) => row.includes("probe"))!.indexOf("probe");
       assert.equal(rows.find((row) => row.includes("Working"))!.search(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/), position);
-      assert.equal(position, 1 + padding);
-      assert.match(rows.at(-2)!, /No model│$/);
+      assert.equal(position, 3 + padding);
+      assert.match(rows.at(-1)!, /No model ─╯$/);
     } finally { overlay.dispose(); }
   }
 });
@@ -462,11 +462,10 @@ test("exactly one unpainted gap before the next user card", () => {
     assert.deepEqual(rows.slice(0, first.length), first);
     const second = rows.findIndex(({ line }) => plain(line).includes("第二问"));
     const answer = rows.findIndex(({ line }) => plain(line).includes("上一轮回答"));
-    assert.equal(second - answer, 3);
+    assert.equal(second - answer, 2);
     assert.equal(rows[answer + 1].line, "");
     assert.equal(rows[answer + 1].toggle, undefined);
-    assert.equal(rows[second - 1].line, rows[second + 1].line);
-    assert.notEqual(rows[second - 1].line, "");
+    assert.notEqual(rows[second].line, "");
   }
 });
 
